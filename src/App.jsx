@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { BrowserRouter, Routes, Route, Link, NavLink, useNavigate, useSearchParams } from "react-router-dom";
 import { renderTrack, loadLocalTracks, saveLocalTrack } from "./generate.js";
+import { Badge, Tabs, Accordion, Dialog, DropdownMenu, Avatar, Breadcrumb, Skeleton, Switch, Separator, Toast } from "./ui.jsx";
 
 export const GENRES = ["Afrobeats", "Hip-hop", "R&B", "Pop", "Gospel", "Cinematic", "EDM", "Lo-fi"];
 const ART = {
@@ -87,6 +88,36 @@ function Player() {
   );
 }
 
+function GlobalSearch() {
+  const { tracks, play } = useApp();
+  const [q, setQ] = useState("");
+  const [focused, setFocused] = useState(false);
+  const navigate = useNavigate();
+  const results = q.trim()
+    ? tracks.filter((t) => `${t.title} ${t.artist_name} ${t.genre}`.toLowerCase().includes(q.toLowerCase())).slice(0, 6)
+    : [];
+  return (
+    <div className="global-search">
+      <span aria-hidden="true">⌕</span>
+      <input placeholder="Search songs, artists, genres…" value={q} aria-label="Search music"
+        onChange={(e) => setQ(e.target.value)} onFocus={() => setFocused(true)}
+        onBlur={() => setTimeout(() => setFocused(false), 180)}
+        onKeyDown={(e) => { if (e.key === "Enter") { navigate(`/explore?q=${encodeURIComponent(q)}`); setFocused(false); } }} />
+      {focused && q.trim() && (
+        <div className="search-results" role="listbox">
+          {results.length ? results.map((t) => (
+            <button key={t.id} onClick={() => { play(t, tracks); setQ(""); }}>
+              <span className="search-art" style={{ background: ART[t.genre] || ART.Pop }}>▶</span>
+              <span className="search-copy"><strong>{t.title}</strong><small>{t.artist_name} · {t.genre}</small></span>
+              {t.demo && <Badge variant="outline">Demo</Badge>}
+            </button>
+          )) : <p className="fine" style={{ padding: ".8rem 1rem" }}>No matches — press Enter to search Spotify too.</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Layout({ children }) {
   const { theme, setTheme } = useApp();
   const [open, setOpen] = useState(false);
@@ -94,6 +125,7 @@ function Layout({ children }) {
     <>
       <header className="nav">
         <Link className="brand" to="/">♪ sound<span>forge</span></Link>
+        <GlobalSearch />
         <button className="burger" onClick={() => setOpen(!open)} aria-label="Menu">☰</button>
         <nav className={open ? "links open" : "links"} onClick={() => setOpen(false)}>
           <NavLink to="/explore">Explore</NavLink>
@@ -127,6 +159,7 @@ function Layout({ children }) {
 
 function TrackCard({ track, list }) {
   const { play, likes, toggleLike, current, playing } = useApp();
+  const [info, setInfo] = useState(false);
   const active = current?.id === track.id;
   return (
     <article className={`card${active ? " active" : ""}`}>
@@ -139,6 +172,19 @@ function TrackCard({ track, list }) {
         <small>{track.genre} · {fmt(track.duration_seconds)}{track.demo ? " · Demo" : ""}</small>
       </div>
       <button className={`like${likes.has(track.id) ? " on" : ""}`} onClick={() => toggleLike(track.id)} aria-label="Like">{likes.has(track.id) ? "♥" : "♡"}</button>
+      <span className="card-menu"><DropdownMenu label="⋯" items={[
+        { label: "▶ Play", onClick: () => play(track, list) },
+        { label: likes.has(track.id) ? "♥ Liked" : "♡ Like", onClick: () => toggleLike(track.id) },
+        { label: "ⓘ Track info", onClick: () => setInfo(true) },
+      ]} /></span>
+      <Dialog open={info} onClose={() => setInfo(false)} title={track.title}>
+        <p><strong>{track.artist_name}</strong> · {track.genre} · {fmt(track.duration_seconds)}</p>
+        <p className="fine">{track.description || "Published on Soundforge."}</p>
+        {track.demo && <Badge variant="outline">Demo track</Badge>}
+        <div className="row" style={{ marginTop: "1rem" }}>
+          <button className="btn" onClick={() => { play(track, list); setInfo(false); }}>▶ Play</button>
+        </div>
+      </Dialog>
     </article>
   );
 }
@@ -202,7 +248,7 @@ function SpotifySection() {
         <button className="btn" type="submit">Search Spotify</button>
       </form>
       {!configured && <p className="notice">Spotify is not connected yet — add SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET in Vercel env vars and redeploy. The Soundforge catalog above works without it.</p>}
-      {configured && tracks === null && <p className="fine">Loading from Spotify…</p>}
+      {configured && tracks === null && <div className="grid">{[1,2,3,4].map((i) => <Skeleton key={i} className="skel-card" />)}</div>}
       {configured && tracks && tracks.length > 0 && (
         <div className="grid">{tracks.map((t) => (
           <article key={t.id} className="card">
@@ -222,22 +268,35 @@ function SpotifySection() {
 
 function Explore() {
   const { tracks } = useApp();
-  const [params] = useSearchParams(); const [q, setQ] = useState(""); const [genre, setGenre] = useState(params.get("genre") || "All"); const [sort, setSort] = useState("trending");
-  let list = tracks.filter((t) => (genre === "All" || t.genre === genre) &&
+  const [params] = useSearchParams(); const [q, setQ] = useState(params.get("q") || ""); const [tab, setTab] = useState("All"); const [hideDemo, setHideDemo] = useState(false); const [genre, setGenre] = useState(params.get("genre") || "All"); const [sort, setSort] = useState("trending");
+  let list = tracks.filter((t) => (genre === "All" || t.genre === genre) && (!hideDemo || !t.demo) &&
     `${t.title} ${t.artist_name} ${t.genre}`.toLowerCase().includes(q.toLowerCase()));
+  const artistResults = [...new Set(list.map((t) => t.artist_name))];
   if (sort === "trending") list = [...list].sort((a, b) => (b.plays || 0) - (a.plays || 0));
   if (sort === "liked") list = [...list].sort((a, b) => (b.likes || 0) - (a.likes || 0));
   return (
     <main className="section page">
+      <Breadcrumb items={["Home", "Explore"]} />
       <p className="eyebrow">EXPLORE</p><h1 className="page-title">Find your next <span>favorite sound.</span></h1>
+      <Tabs tabs={["All", "Tracks", "Artists"]} value={tab} onChange={setTab} />
       <div className="tools">
         <input placeholder="Search songs, artists, genres…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search" />
         <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort">
           <option value="trending">Trending</option><option value="liked">Most liked</option><option value="new">Newest</option>
         </select>
       </div>
-      <div className="chips">{["All", ...GENRES].map((g) => <button key={g} className={genre === g ? "chip on" : "chip"} onClick={() => setGenre(g)}>{g}</button>)}</div>
-      {list.length ? <Grid list={list} /> : <div className="empty">♫<h2>No tracks match.</h2><p>Try another search — or generate the track you're imagining.</p><Link className="btn" to="/generate">Generate it</Link></div>}
+      <div className="chips">{["All", ...GENRES].map((g) => <button key={g} className={genre === g ? "chip on" : "chip"} onClick={() => setGenre(g)}>{g}</button>)}
+        <span className="switch-row"><Switch checked={hideDemo} onChange={setHideDemo} label="Hide demo tracks" /> Hide demos</span></div>
+      {tab === "Artists" && (
+        <div className="artist-rows">{artistResults.map((name) => (
+          <button key={name} className="artist-row" onClick={() => { setQ(name); setTab("Tracks"); }}>
+            <Avatar name={name} background={ART[list.find((t) => t.artist_name === name)?.genre] || ART.Pop} />
+            <span><strong>{name}</strong><small>{list.filter((t) => t.artist_name === name).length} tracks</small></span>
+          </button>
+        ))}</div>
+      )}
+      {tab !== "Artists" && (list.length ? <Grid list={list} /> : <div className="empty">♫<h2>No tracks match.</h2><p>Try another search — or generate the track you're imagining.</p><Link className="btn" to="/generate">Generate it</Link></div>)}
+      <Separator />
       <SpotifySection />
     </main>
   );
@@ -410,6 +469,13 @@ function Pricing() {
           <article key={n} className="step"><span>{n.toUpperCase()}</span><h3>{p}</h3><p>{d}</p><Link to="/generate">Start creating ↗</Link></article>
         ))}
       </div>
+      <h2 style={{ marginTop: "3rem" }}>Questions</h2>
+      <Accordion items={[
+        { q: "Can I search music like Spotify?", a: "Yes — use the search bar at the top or Explore. It searches the Soundforge catalog instantly, and the From Spotify section searches Spotify's catalog with playable embeds." },
+        { q: "Who owns generated tracks?", a: "You do. Tracks forged in the Generate studio are original and royalty-free to use and publish." },
+        { q: "How do artists get paid?", a: "Soundforge is in early community launch — publishing and listening are free while we grow the audience. Pro Artist tools are coming." },
+        { q: "Can I upload my own MP3?", a: "Yes, on the Publish page, with a rights confirmation. Generated tracks can be published straight from the studio." },
+      ]} />
     </main>
   );
 }
