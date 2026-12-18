@@ -174,6 +174,46 @@ function Home() {
   );
 }
 
+function SpotifySection() {
+  const { play } = useApp();
+  const [q, setQ] = useState("afrobeats");
+  const [tracks, setTracks] = useState(null);
+  const [configured, setConfigured] = useState(true);
+  async function search(query) {
+    try {
+      const r = await fetch(`/api/spotify?q=${encodeURIComponent(query)}`);
+      const data = await r.json();
+      setConfigured(data.configured !== false);
+      setTracks(data.tracks || []);
+    } catch { setConfigured(false); setTracks([]); }
+  }
+  useEffect(() => { search("afrobeats"); }, []);
+  return (
+    <section style={{ marginTop: "3rem" }}>
+      <div className="section-head"><h2>From Spotify</h2><span>30s previews · full tracks on Spotify</span></div>
+      <form className="tools" onSubmit={(e) => { e.preventDefault(); search(q); }}>
+        <input placeholder="Search Spotify — artist, song, genre…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search Spotify" />
+        <button className="btn" type="submit">Search Spotify</button>
+      </form>
+      {!configured && <p className="notice">Spotify is not connected yet — add SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET in Vercel env vars and redeploy. The Soundforge catalog above works without it.</p>}
+      {configured && tracks === null && <p className="fine">Loading from Spotify…</p>}
+      {configured && tracks && tracks.length > 0 && (
+        <div className="grid">{tracks.map((t) => (
+          <article key={t.id} className="card">
+            <button className="card-art square" style={t.image ? { backgroundImage: `url(${t.image})`, backgroundSize: "cover", backgroundPosition: "center" } : { background: ART.Pop }}
+              onClick={() => t.audio_url && play(t, tracks.filter((x) => x.audio_url))} aria-label={`Play preview of ${t.title}`}>
+              <span className="card-play">{t.audio_url ? "▶" : "↗"}</span>
+            </button>
+            <div className="card-body"><strong>{t.title}</strong><span>{t.artist_name}</span>
+              <small>{fmt(t.duration_seconds)} · <a className="text-link" href={t.url} target="_blank" rel="noreferrer">Open in Spotify ↗</a></small></div>
+          </article>
+        ))}</div>
+      )}
+      {configured && tracks && tracks.length === 0 && <p className="fine">No Spotify results for that search.</p>}
+    </section>
+  );
+}
+
 function Explore() {
   const { tracks } = useApp();
   const [params] = useSearchParams(); const [q, setQ] = useState(""); const [genre, setGenre] = useState(params.get("genre") || "All"); const [sort, setSort] = useState("trending");
@@ -192,6 +232,7 @@ function Explore() {
       </div>
       <div className="chips">{["All", ...GENRES].map((g) => <button key={g} className={genre === g ? "chip on" : "chip"} onClick={() => setGenre(g)}>{g}</button>)}</div>
       {list.length ? <Grid list={list} /> : <div className="empty">♫<h2>No tracks match.</h2><p>Try another search — or generate the track you're imagining.</p><Link className="btn" to="/generate">Generate it</Link></div>}
+      <SpotifySection />
     </main>
   );
 }
