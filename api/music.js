@@ -4,6 +4,24 @@
 // so we search broadly across genres to surface as much music as possible.
 export default async function handler(req, res) {
   const q = (req.query.q || "afrobeats").toString().slice(0, 80);
+  if (req.query.type === "artist") {
+    try {
+      const r = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&media=music&entity=musicArtist&limit=20&country=NG`);
+      const data = await r.json();
+      const artists = (data.results || []).map((a) => ({
+        id: a.artistId, name: a.artistName, genre: a.primaryGenreName || "Music", url: a.artistViewUrl,
+      }));
+      // attach artwork from each artist's top track
+      await Promise.all(artists.slice(0, 12).map(async (a) => {
+        try {
+          const tr = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(a.name)}&media=music&entity=song&limit=1&country=NG`);
+          const td = await tr.json();
+          a.image = (td.results?.[0]?.artworkUrl100 || "").replace("100x100", "400x400");
+        } catch {}
+      }));
+      return res.status(200).json({ artists });
+    } catch { return res.status(200).json({ artists: [] }); }
+  }
   const terms = q === "__charts__"
     ? ["afrobeats", "amapiano", "hip hop", "rnb", "gospel", "edm", "pop hits", "lofi"]
     : [q];

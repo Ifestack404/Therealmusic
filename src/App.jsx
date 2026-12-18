@@ -93,8 +93,23 @@ function GlobalSearch() {
   const [q, setQ] = useState("");
   const [focused, setFocused] = useState(false);
   const navigate = useNavigate();
+  const [apiArtists, setApiArtists] = useState([]);
+  const [apiTracks, setApiTracks] = useState([]);
+  useEffect(() => {
+    if (!q.trim()) { setApiArtists([]); setApiTracks([]); return; }
+    const id = setTimeout(async () => {
+      try {
+        const [a, t] = await Promise.all([
+          fetch(`/api/music?type=artist&q=${encodeURIComponent(q)}`).then((r) => r.json()),
+          fetch(`/api/music?q=${encodeURIComponent(q)}`).then((r) => r.json()),
+        ]);
+        setApiArtists(a.artists || []); setApiTracks((t.tracks || []).slice(0, 5));
+      } catch {}
+    }, 350);
+    return () => clearTimeout(id);
+  }, [q]);
   const results = q.trim()
-    ? tracks.filter((t) => `${t.title} ${t.artist_name} ${t.genre}`.toLowerCase().includes(q.toLowerCase())).slice(0, 6)
+    ? tracks.filter((t) => `${t.title} ${t.artist_name} ${t.genre}`.toLowerCase().includes(q.toLowerCase())).slice(0, 4)
     : [];
   return (
     <div className="global-search">
@@ -105,13 +120,29 @@ function GlobalSearch() {
         onKeyDown={(e) => { if (e.key === "Enter") { navigate(`/explore?q=${encodeURIComponent(q)}`); setFocused(false); } }} />
       {focused && q.trim() && (
         <div className="search-results" role="listbox">
+          {apiArtists.length > 0 && <p className="search-label">Artists</p>}
+          {apiArtists.slice(0, 4).map((a) => (
+            <button key={a.id} onClick={() => { navigate(`/explore?q=${encodeURIComponent(a.name)}`); setFocused(false); setQ(""); }}>
+              {a.image
+                ? <span className="search-art" style={{ backgroundImage: `url(${a.image})`, backgroundSize: "cover", borderRadius: "50%" }} />
+                : <Avatar name={a.name} background={ART.Pop} />}
+              <span className="search-copy"><strong>{a.name}</strong><small>Artist · {a.genre}</small></span>
+            </button>
+          ))}
+          {(results.length > 0 || apiTracks.length > 0) && <p className="search-label">Songs</p>}
+          {apiTracks.map((t) => (
+            <button key={t.id} onClick={() => { play(t, apiTracks); setQ(""); }}>
+              <span className="search-art" style={{ backgroundImage: `url(${t.image})`, backgroundSize: "cover" }}>▶</span>
+              <span className="search-copy"><strong>{t.title}</strong><small>{t.artist_name} · {t.genre}</small></span>
+            </button>
+          ))}
           {results.length ? results.map((t) => (
             <button key={t.id} onClick={() => { play(t, tracks); setQ(""); }}>
               <span className="search-art" style={{ background: ART[t.genre] || ART.Pop }}>▶</span>
               <span className="search-copy"><strong>{t.title}</strong><small>{t.artist_name} · {t.genre}</small></span>
               {t.demo && <Badge variant="outline">Demo</Badge>}
             </button>
-          )) : <p className="fine" style={{ padding: ".8rem 1rem" }}>No matches — press Enter to search Spotify too.</p>}
+          )) : <p className="fine" style={{ padding: ".8rem 1rem" }}>No matches yet — keep typing or press Enter.</p>}
         </div>
       )}
     </div>
@@ -272,6 +303,12 @@ function Explore() {
   let list = tracks.filter((t) => (genre === "All" || t.genre === genre) && (!hideDemo || !t.demo) &&
     `${t.title} ${t.artist_name} ${t.genre}`.toLowerCase().includes(q.toLowerCase()));
   const artistResults = [...new Set(list.map((t) => t.artist_name))];
+  const [apiArtists, setApiArtists] = useState([]);
+  useEffect(() => {
+    const term = q.trim() || (genre !== "All" ? genre : "afrobeats");
+    fetch(`/api/music?type=artist&q=${encodeURIComponent(term)}`)
+      .then((r) => r.json()).then((d) => setApiArtists(d.artists || [])).catch(() => {});
+  }, [q, genre]);
   if (sort === "trending") list = [...list].sort((a, b) => (b.plays || 0) - (a.plays || 0));
   if (sort === "liked") list = [...list].sort((a, b) => (b.likes || 0) - (a.likes || 0));
   return (
@@ -288,7 +325,16 @@ function Explore() {
       <div className="chips">{["All", ...GENRES].map((g) => <button key={g} className={genre === g ? "chip on" : "chip"} onClick={() => setGenre(g)}>{g}</button>)}
         <span className="switch-row"><Switch checked={hideDemo} onChange={setHideDemo} label="Hide demo tracks" /> Hide demos</span></div>
       {tab === "Artists" && (
-        <div className="artist-rows">{artistResults.map((name) => (
+        <div className="artist-rows">
+          {apiArtists.map((a) => (
+            <button key={a.id} className="artist-row" onClick={() => { setQ(a.name); setTab("All"); }}>
+              {a.image
+                ? <span className="ui-avatar" style={{ backgroundImage: `url(${a.image})`, backgroundSize: "cover" }} />
+                : <Avatar name={a.name} background={ART.Pop} />}
+              <span><strong>{a.name}</strong><small>Artist · {a.genre} — tap for songs</small></span>
+            </button>
+          ))}
+          {artistResults.map((name) => (
           <button key={name} className="artist-row" onClick={() => { setQ(name); setTab("Tracks"); }}>
             <Avatar name={name} background={ART[list.find((t) => t.artist_name === name)?.genre] || ART.Pop} />
             <span><strong>{name}</strong><small>{list.filter((t) => t.artist_name === name).length} tracks</small></span>
