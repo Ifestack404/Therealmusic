@@ -1,0 +1,372 @@
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { BrowserRouter, Routes, Route, Link, NavLink, useNavigate, useParams } from "react-router-dom";
+import { renderTrack, loadLocalTracks, saveLocalTrack } from "./generate.js";
+
+export const GENRES = ["Afrobeats", "Hip-hop", "R&B", "Pop", "Gospel", "Cinematic", "EDM", "Lo-fi"];
+const ART = {
+  Afrobeats: "linear-gradient(135deg,#ff7a1a,#e75480)", "Hip-hop": "linear-gradient(135deg,#232323,#c1f078)",
+  "R&B": "linear-gradient(135deg,#7b2ff7,#f107a3)", Pop: "linear-gradient(135deg,#00c9ff,#92fe9d)",
+  Gospel: "linear-gradient(135deg,#f6d365,#fda085)", Cinematic: "linear-gradient(135deg,#0f2027,#2c5364)",
+  EDM: "linear-gradient(135deg,#12c2e9,#c471ed)", "Lo-fi": "linear-gradient(135deg,#a8caba,#5d4157)",
+};
+const SEED = [
+  ["Midnight in Lagos", "Demo Artist", "Afrobeats", 1, 372], ["Golden Hour Drive", "Demo Artist", "Pop", 2, 425],
+  ["Velvet Static", "Demo Artist", "R&B", 3, 344], ["Concrete Poetry", "Demo Artist", "Hip-hop", 4, 303],
+  ["Sunday Light", "Demo Artist", "Gospel", 5, 387], ["Neon Skyline", "Demo Artist", "EDM", 6, 360],
+  ["Rainy Window", "Demo Artist", "Lo-fi", 7, 318], ["Final Scene", "Demo Artist", "Cinematic", 8, 402],
+  ["Island Breeze", "Demo Artist", "Afrobeats", 9, 355], ["Starlight Avenue", "Demo Artist", "Pop", 10, 398],
+  ["Blue Hour", "Demo Artist", "Lo-fi", 11, 330], ["Thunder Road", "Demo Artist", "EDM", 12, 366],
+].map(([title, artist, genre, n, dur]) => ({
+  id: `demo-${n}`, title, artist_name: artist, genre, duration_seconds: dur,
+  description: "Demo track — generate or publish your own to join the catalog.",
+  audio_url: `https://www.soundhelix.com/examples/mp3/SoundHelix-Song-${n}.mp3`,
+  plays: 1200 + n * 733, likes: 90 + n * 41, demo: true,
+}));
+const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+
+const Ctx = createContext(null);
+const useApp = () => useContext(Ctx);
+
+function Provider({ children }) {
+  const [local, setLocal] = useState(() => loadLocalTracks());
+  const [likes, setLikes] = useState(() => new Set(store.get("sf-likes", [])));
+  const [playlists, setPlaylists] = useState(() => store.get("sf-playlists", [{ id: "pl1", title: "My Rotation", trackIds: ["demo-1", "demo-6"] }]));
+  const [current, setCurrent] = useState(null);
+  const [playing, setPlaying] = useState(false);
+  const [queue, setQueue] = useState([]);
+  const [theme, setTheme] = useState(() => store.get("sf-theme", "dark"));
+  const tracks = useMemo(() => [...local, ...SEED], [local]);
+  useEffect(() => { document.documentElement.dataset.theme = theme; store.set("sf-theme", theme); }, [theme]);
+  useEffect(() => store.set("sf-likes", [...likes]), [likes]);
+  useEffect(() => store.set("sf-playlists", playlists), [playlists]);
+
+  const play = (track, list = tracks) => { setQueue(list); setCurrent(track); setPlaying(true); };
+  const step = (d) => {
+    const i = queue.findIndex((t) => t.id === current?.id);
+    const next = queue[i + d]; if (next) { setCurrent(next); setPlaying(true); }
+  };
+  const toggleLike = (id) => setLikes((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  const publish = (track) => { saveLocalTrack(track); setLocal(loadLocalTracks()); };
+  const value = { tracks, likes, toggleLike, playlists, setPlaylists, current, playing, setPlaying, play, step, publish, theme, setTheme };
+  return <Ctx.Provider value={value}>{children}<Player /></Ctx.Provider>;
+}
+
+function Player() {
+  const { current, playing, setPlaying, step } = useApp();
+  const ref = useRef(null);
+  const [time, setTime] = useState(0); const [dur, setDur] = useState(0); const [vol, setVol] = useState(0.9);
+  useEffect(() => { if (ref.current) { playing ? ref.current.play().catch(() => {}) : ref.current.pause(); } }, [playing, current]);
+  if (!current) return null;
+  return (
+    <aside className="player" aria-label="Now playing">
+      <div className="player-art" style={{ background: ART[current.genre] || ART.Pop }}>♫</div>
+      <div className="player-copy"><strong>{current.title}</strong><span>{current.artist_name} · {current.genre}</span></div>
+      <div className="player-mid">
+        <div className="player-btns">
+          <button onClick={() => step(-1)} aria-label="Previous">⏮</button>
+          <button className="player-toggle" onClick={() => setPlaying(!playing)} aria-label={playing ? "Pause" : "Play"}>{playing ? "Ⅱ" : "▶"}</button>
+          <button onClick={() => step(1)} aria-label="Next">⏭</button>
+        </div>
+        <div className="player-seek">
+          <span>{fmt(time)}</span>
+          <input type="range" min="0" max={dur || 0} step="0.1" value={time}
+            onChange={(e) => { ref.current.currentTime = Number(e.target.value); setTime(Number(e.target.value)); }} aria-label="Seek" />
+          <span>{fmt(dur || current.duration_seconds)}</span>
+        </div>
+      </div>
+      <input className="player-vol" type="range" min="0" max="1" step="0.05" value={vol}
+        onChange={(e) => { setVol(Number(e.target.value)); if (ref.current) ref.current.volume = Number(e.target.value); }} aria-label="Volume" />
+      <audio ref={ref} src={current.audio_url} preload="metadata"
+        onTimeUpdate={(e) => setTime(e.target.currentTime)} onLoadedMetadata={(e) => setDur(e.target.duration)}
+        onEnded={() => step(1)} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} />
+    </aside>
+  );
+}
+
+function Layout({ children }) {
+  const { theme, setTheme } = useApp();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <header className="nav">
+        <Link className="brand" to="/">♪ sound<span>forge</span></Link>
+        <button className="burger" onClick={() => setOpen(!open)} aria-label="Menu">☰</button>
+        <nav className={open ? "links open" : "links"} onClick={() => setOpen(false)}>
+          <NavLink to="/explore">Explore</NavLink>
+          <NavLink to="/generate">Generate</NavLink>
+          <NavLink to="/publish">Publish</NavLink>
+          <NavLink to="/library">Library</NavLink>
+          <NavLink to="/artists">Artists</NavLink>
+          <NavLink to="/pricing">Pricing</NavLink>
+        </nav>
+        <div className="nav-actions">
+          <button className="ghost" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label="Toggle theme">{theme === "dark" ? "☀" : "☾"}</button>
+          <Link className="btn" to="/generate">✦ Create music</Link>
+        </div>
+      </header>
+      {children}
+      <footer className="footer">
+        <div><strong>♪ soundforge</strong><p>Generate, publish and discover independent music.</p></div>
+        <div><Link to="/explore">Explore</Link><Link to="/generate">Generate</Link><Link to="/publish">Publish</Link><Link to="/library">Library</Link></div>
+        <div><Link to="/artists">Artists</Link><Link to="/pricing">Pricing</Link><a href="https://ifeoluwaportfolio-ten.vercel.app/" target="_blank" rel="noreferrer">Built by IFE STACK ↗</a></div>
+        <p className="fine">Concept platform by IFE STACK. Demo tracks are sample audio; generated tracks are original and royalty-free to use.</p>
+      </footer>
+    </>
+  );
+}
+
+function TrackCard({ track, list }) {
+  const { play, likes, toggleLike, current, playing } = useApp();
+  const active = current?.id === track.id;
+  return (
+    <article className={`card${active ? " active" : ""}`}>
+      <button className="card-art" style={{ background: ART[track.genre] || ART.Pop }} onClick={() => play(track, list)} aria-label={`Play ${track.title}`}>
+        <span className="card-play">{active && playing ? "Ⅱ" : "▶"}</span>
+        {active && <span className="eq"><i /><i /><i /><i /></span>}
+      </button>
+      <div className="card-body">
+        <strong>{track.title}</strong><span>{track.artist_name}</span>
+        <small>{track.genre} · {fmt(track.duration_seconds)}{track.demo ? " · Demo" : ""}</small>
+      </div>
+      <button className={`like${likes.has(track.id) ? " on" : ""}`} onClick={() => toggleLike(track.id)} aria-label="Like">{likes.has(track.id) ? "♥" : "♡"}</button>
+    </article>
+  );
+}
+const Grid = ({ list }) => <div className="grid">{list.map((t) => <TrackCard key={t.id} track={t} list={list} />)}</div>;
+
+function Home() {
+  const { tracks } = useApp();
+  const trending = [...tracks].sort((a, b) => (b.plays || 0) - (a.plays || 0)).slice(0, 8);
+  return (
+    <main>
+      <section className="hero">
+        <p className="eyebrow">GENERATE · PUBLISH · LISTEN</p>
+        <h1>Your next song<br /><span>starts as a sentence.</span></h1>
+        <p>Describe a vibe and Soundforge forges an original track in seconds. Publish it, get discovered, build your audience — no studio required.</p>
+        <div className="hero-cta"><Link className="btn big" to="/generate">✦ Generate a track</Link><Link className="btn ghost big" to="/explore">Explore music</Link></div>
+        <div className="wave" aria-hidden="true">{Array.from({ length: 56 }).map((_, i) => <span key={i} style={{ height: `${14 + Math.abs(Math.sin(i * 1.35)) * 82}%`, animationDelay: `${i * 60}ms` }} />)}</div>
+      </section>
+      <section className="section"><div className="section-head"><h2>Trending now</h2><Link to="/explore">Browse all ↗</Link></div><Grid list={trending} /></section>
+      <section className="section steps">
+        {[["01 / GENERATE", "Forge an idea.", "Prompt, genre, mood, tempo — original instrumental in seconds.", "/generate"],
+          ["02 / PUBLISH", "Share it here.", "Publish generated tracks or upload your own MP3 as an artist.", "/publish"],
+          ["03 / LISTEN", "Get discovered.", "Listeners stream, like and playlist your music.", "/explore"]].map(([n, h, p, to]) => (
+          <article key={n} className="step"><span>{n}</span><h3>{h}</h3><p>{p}</p><Link to={to}>Open ↗</Link></article>
+        ))}
+      </section>
+      <section className="section cta"><h2>Artists: your music deserves to be heard.</h2><Link className="btn big" to="/publish">Publish your track</Link></section>
+    </main>
+  );
+}
+
+function Explore() {
+  const { tracks } = useApp();
+  const [q, setQ] = useState(""); const [genre, setGenre] = useState("All"); const [sort, setSort] = useState("trending");
+  let list = tracks.filter((t) => (genre === "All" || t.genre === genre) &&
+    `${t.title} ${t.artist_name} ${t.genre}`.toLowerCase().includes(q.toLowerCase()));
+  if (sort === "trending") list = [...list].sort((a, b) => (b.plays || 0) - (a.plays || 0));
+  if (sort === "liked") list = [...list].sort((a, b) => (b.likes || 0) - (a.likes || 0));
+  return (
+    <main className="section page">
+      <p className="eyebrow">EXPLORE</p><h1 className="page-title">Find your next <span>favorite sound.</span></h1>
+      <div className="tools">
+        <input placeholder="Search songs, artists, genres…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search" />
+        <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort">
+          <option value="trending">Trending</option><option value="liked">Most liked</option><option value="new">Newest</option>
+        </select>
+      </div>
+      <div className="chips">{["All", ...GENRES].map((g) => <button key={g} className={genre === g ? "chip on" : "chip"} onClick={() => setGenre(g)}>{g}</button>)}</div>
+      {list.length ? <Grid list={list} /> : <div className="empty">♫<h2>No tracks match.</h2><p>Try another search — or generate the track you're imagining.</p><Link className="btn" to="/generate">Generate it</Link></div>}
+    </main>
+  );
+}
+
+const IDEAS = ["Lagos night drive, smooth log drum bounce", "Sunday morning gospel piano and soft choir pads",
+  "Rainy London lo-fi for studying", "Festival EDM drop, hands in the air", "Cinematic trailer, strings rising to a hero moment"];
+function Generate() {
+  const { publish, play } = useApp(); const navigate = useNavigate();
+  const [prompt, setPrompt] = useState(IDEAS[0]); const [genre, setGenre] = useState("Afrobeats");
+  const [mood, setMood] = useState("Energetic"); const [tempo, setTempo] = useState(104);
+  const [title, setTitle] = useState(""); const [artist, setArtist] = useState("");
+  const [busy, setBusy] = useState(false); const [status, setStatus] = useState(""); const [url, setUrl] = useState("");
+  const blob = useRef(null);
+  async function generate() {
+    setBusy(true); setStatus("Forging — chords, bass, drums, melody…");
+    try {
+      blob.current = await renderTrack({ prompt, genre, mood, tempo });
+      setUrl(URL.createObjectURL(blob.current));
+      if (!title) setTitle(prompt.split(",")[0].slice(0, 60));
+      setStatus("Done. Press play — change the prompt for a different take.");
+    } catch { setStatus("Generation failed in this browser. Try again."); }
+    setBusy(false);
+  }
+  function publishTrack() {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const track = { id: `local-${Date.now()}`, title: title || "Untitled forge", artist_name: artist || "Soundforge AI",
+        genre, description: `Generated from: “${prompt}”`, duration_seconds: 24,
+        created_at: new Date().toISOString(), audio_url: String(reader.result), plays: 0, likes: 0 };
+      publish(track); setStatus("Published! Opening Explore…");
+      setTimeout(() => navigate("/explore"), 700);
+    };
+    reader.readAsDataURL(blob.current);
+  }
+  return (
+    <main className="section page">
+      <p className="eyebrow">SOUNDFORGE STUDIO</p>
+      <h1 className="page-title">Generate music. <span>Publish it. Get heard.</span></h1>
+      <section className="studio">
+        <label className="field"><span>Describe your track</span>
+          <textarea rows={3} maxLength={200} value={prompt} onChange={(e) => setPrompt(e.target.value)} /></label>
+        <div className="chips">{IDEAS.map((i) => <button key={i} className="chip" onClick={() => setPrompt(i)}>{i}</button>)}</div>
+        <div className="form-grid">
+          <label className="field"><span>Genre</span><select value={genre} onChange={(e) => setGenre(e.target.value)}>{GENRES.map((g) => <option key={g}>{g}</option>)}</select></label>
+          <label className="field"><span>Mood</span><select value={mood} onChange={(e) => setMood(e.target.value)}>{["Energetic", "Chill", "Emotional", "Dark", "Happy"].map((m) => <option key={m}>{m}</option>)}</select></label>
+          <label className="field"><span>Tempo · {tempo} BPM</span><input type="range" min="70" max="140" value={tempo} onChange={(e) => setTempo(Number(e.target.value))} /></label>
+        </div>
+        <button className="btn big" disabled={busy || !prompt.trim()} onClick={generate}>{busy ? "Forging…" : "✦ Generate track"}</button>
+        {status && <p className="notice" role="status">{status}</p>}
+        {url && (
+          <div className="result">
+            <div className="wave small" aria-hidden="true">{Array.from({ length: 48 }).map((_, i) => <span key={i} style={{ height: `${16 + Math.abs(Math.sin(i * 1.7)) * 78}%` }} />)}</div>
+            <audio src={url} controls preload="metadata" />
+            <div className="form-grid">
+              <label className="field"><span>Track title</span><input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={80} placeholder="Name your track" /></label>
+              <label className="field"><span>Artist name</span><input value={artist} onChange={(e) => setArtist(e.target.value)} maxLength={60} placeholder="Your artist name" /></label>
+            </div>
+            <div className="row">
+              <button className="btn" onClick={publishTrack}>Publish to catalog</button>
+              <a className="text-link" href={url} download={`${(title || "soundforge-track").replace(/\s+/g, "-").toLowerCase()}.wav`}>Download WAV</a>
+            </div>
+          </div>
+        )}
+      </section>
+    </main>
+  );
+}
+
+function Publish() {
+  const { publish } = useApp(); const navigate = useNavigate();
+  const [title, setTitle] = useState(""); const [artist, setArtist] = useState("");
+  const [genre, setGenre] = useState("Afrobeats"); const [desc, setDesc] = useState("");
+  const [file, setFile] = useState(null); const [rights, setRights] = useState(false); const [status, setStatus] = useState("");
+  function submit(e) {
+    e.preventDefault();
+    if (!file) return setStatus("Choose an MP3 or WAV file first.");
+    if (file.size > 8 * 1024 * 1024) return setStatus("File is over 8MB for this demo publish. Compress it or generate a track instead.");
+    if (!rights) return setStatus("Confirm you have the rights to publish this track.");
+    const reader = new FileReader();
+    reader.onload = () => {
+      publish({ id: `local-${Date.now()}`, title, artist_name: artist, genre, description: desc,
+        duration_seconds: 0, created_at: new Date().toISOString(), audio_url: String(reader.result), plays: 0, likes: 0 });
+      setStatus("Published! Opening Explore…"); setTimeout(() => navigate("/explore"), 700);
+    };
+    reader.readAsDataURL(file);
+  }
+  return (
+    <main className="section page">
+      <p className="eyebrow">FOR ARTISTS</p><h1 className="page-title">Publish your <span>music.</span></h1>
+      <form className="studio" onSubmit={submit}>
+        <div className="form-grid">
+          <label className="field"><span>Track title</span><input required value={title} onChange={(e) => setTitle(e.target.value)} maxLength={80} /></label>
+          <label className="field"><span>Artist name</span><input required value={artist} onChange={(e) => setArtist(e.target.value)} maxLength={60} /></label>
+          <label className="field"><span>Genre</span><select value={genre} onChange={(e) => setGenre(e.target.value)}>{GENRES.map((g) => <option key={g}>{g}</option>)}</select></label>
+        </div>
+        <label className="field"><span>Description</span><textarea rows={3} value={desc} onChange={(e) => setDesc(e.target.value)} maxLength={300} placeholder="Tell listeners the story behind this track…" /></label>
+        <label className="field"><span>Audio file (MP3/WAV, up to 8MB)</span>
+          <input type="file" accept="audio/*" onChange={(e) => setFile(e.target.files?.[0] || null)} /></label>
+        <label className="check"><input type="checkbox" checked={rights} onChange={(e) => setRights(e.target.checked)} /> I own or have permission to publish this recording.</label>
+        <button className="btn big" type="submit">Publish track</button>
+        {status && <p className="notice" role="status">{status}</p>}
+        <p className="fine">No file yet? <Link to="/generate">Generate one in the studio ↗</Link></p>
+      </form>
+    </main>
+  );
+}
+
+function Library() {
+  const { tracks, likes, playlists, setPlaylists } = useApp();
+  const [name, setName] = useState("");
+  const liked = tracks.filter((t) => likes.has(t.id));
+  const mine = tracks.filter((t) => t.id.startsWith("local-"));
+  return (
+    <main className="section page">
+      <p className="eyebrow">YOUR LIBRARY</p><h1 className="page-title">Music you <span>keep.</span></h1>
+      <h2>Liked tracks</h2>
+      {liked.length ? <Grid list={liked} /> : <div className="empty">♡<h2>Nothing liked yet.</h2><Link className="btn" to="/explore">Explore music</Link></div>}
+      <h2 style={{ marginTop: "2.5rem" }}>Your published tracks</h2>
+      {mine.length ? <Grid list={mine} /> : <div className="empty">↑<h2>Nothing published yet.</h2><div className="row center"><Link className="btn" to="/generate">Generate</Link><Link className="btn ghost" to="/publish">Upload</Link></div></div>}
+      <h2 style={{ marginTop: "2.5rem" }}>Playlists</h2>
+      <form className="row" onSubmit={(e) => { e.preventDefault(); if (name.trim()) { setPlaylists([...playlists, { id: `pl${Date.now()}`, title: name, trackIds: [] }]); setName(""); } }}>
+        <input className="inline-input" placeholder="New playlist name" value={name} onChange={(e) => setName(e.target.value)} />
+        <button className="btn" type="submit">Create playlist</button>
+      </form>
+      <div className="steps" style={{ marginTop: "1rem" }}>
+        {playlists.map((p) => (
+          <article key={p.id} className="step"><h3>{p.title}</h3>
+            <p>{p.trackIds.length} track{p.trackIds.length === 1 ? "" : "s"}</p>
+            <button className="text-link" onClick={() => setPlaylists(playlists.filter((x) => x.id !== p.id))}>Delete</button>
+          </article>
+        ))}
+      </div>
+    </main>
+  );
+}
+
+function Artists() {
+  const { tracks } = useApp();
+  const byArtist = {};
+  tracks.forEach((t) => { (byArtist[t.artist_name] ||= []).push(t); });
+  return (
+    <main className="section page">
+      <p className="eyebrow">ARTISTS</p><h1 className="page-title">Independent voices, <span>one stage.</span></h1>
+      {Object.entries(byArtist).map(([name, list]) => (
+        <section key={name} style={{ marginTop: "2rem" }}>
+          <div className="section-head"><h2>{name}</h2><span>{list.length} track{list.length === 1 ? "" : "s"}</span></div>
+          <Grid list={list} />
+        </section>
+      ))}
+      <section className="section cta"><h2>Want your name here?</h2><Link className="btn big" to="/publish">Publish your first track</Link></section>
+    </main>
+  );
+}
+
+function Pricing() {
+  return (
+    <main className="section page">
+      <p className="eyebrow">PRICING</p><h1 className="page-title">Free to listen. <span>Free to start.</span></h1>
+      <div className="steps">
+        {[["Listener", "Free", "Stream the catalog, like tracks, build playlists."],
+          ["Artist", "Free to start", "Generate and publish tracks, artist page, audience stats."],
+          ["Pro Artist", "Coming soon", "Unlimited uploads, advanced analytics, priority discovery."]].map(([n, p, d]) => (
+          <article key={n} className="step"><span>{n.toUpperCase()}</span><h3>{p}</h3><p>{d}</p><Link to="/generate">Start creating ↗</Link></article>
+        ))}
+      </div>
+    </main>
+  );
+}
+
+const NotFound = () => (
+  <main className="section page"><div className="empty">♫<h1>That track doesn't exist.</h1><Link className="btn" to="/">Back home</Link></div></main>
+);
+
+export default function App() {
+  return (
+    <BrowserRouter><Provider><Layout>
+      <Routes>
+        <Route path="/" element={<Home />} />
+        <Route path="/explore" element={<Explore />} />
+        <Route path="/generate" element={<Generate />} />
+        <Route path="/publish" element={<Publish />} />
+        <Route path="/library" element={<Library />} />
+        <Route path="/artists" element={<Artists />} />
+        <Route path="/pricing" element={<Pricing />} />
+        <Route path="*" element={<NotFound />} />
+      </Routes>
+    </Layout></Provider></BrowserRouter>
+  );
+}
