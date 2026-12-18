@@ -6,7 +6,7 @@ export default async function handler(req, res) {
   const q = (req.query.q || "afrobeats").toString().slice(0, 80);
   if (req.query.type === "artist") {
     try {
-      const r = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&media=music&entity=musicArtist&limit=20&country=NG`);
+      const r = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&media=music&entity=musicArtist&limit=20&country=${req.query.country === "US" ? "US" : "NG"}`);
       const data = await r.json();
       const artists = (data.results || []).map((a) => ({
         id: a.artistId, name: a.artistName, genre: a.primaryGenreName || "Music", url: a.artistViewUrl,
@@ -22,14 +22,17 @@ export default async function handler(req, res) {
       return res.status(200).json({ artists });
     } catch { return res.status(200).json({ artists: [] }); }
   }
+  const country = req.query.country === "US" ? "US" : "NG";
   const terms = q === "__charts__"
-    ? ["afrobeats", "amapiano", "hip hop", "rnb", "gospel", "edm", "pop hits", "lofi"]
+    ? (country === "US"
+        ? ["top hits 2026", "hip hop", "pop", "country music", "rnb", "rock", "edm", "latin hits"]
+        : ["afrobeats", "amapiano", "hip hop", "rnb", "gospel", "edm", "pop hits", "lofi"])
     : [q];
   const seen = new Set();
   const tracks = [];
   await Promise.all(terms.map(async (term) => {
     try {
-      const r = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(term)}&media=music&entity=song&limit=25&country=NG`);
+      const r = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(term)}&media=music&entity=song&limit=25&country=${country}`);
       const data = await r.json();
       for (const t of data.results || []) {
         if (!t.previewUrl || seen.has(t.trackId)) continue;

@@ -255,17 +255,17 @@ function SpotifySection() {
   const { play } = useApp();
   const [q, setQ] = useState("");
   const [tracks, setTracks] = useState(null);
-  const [configured, setConfigured] = useState(true);
+  const [configured, setConfigured] = useState(true); const [region, setRegion] = useState("NG");
   const [embed, setEmbed] = useState(null);
   async function search(query) {
     try {
-      const r = await fetch(`/api/music?q=${encodeURIComponent(query)}`);
+      const r = await fetch(`/api/music?q=${encodeURIComponent(query)}&country=${region}`);
       const data = await r.json();
       setConfigured(true);
       setTracks(data.tracks || []);
     } catch { setConfigured(false); setTracks([]); }
   }
-  useEffect(() => { search("__charts__"); }, []);
+  useEffect(() => { search(q.trim() || "__charts__"); }, [region]);
   return (
     <section style={{ marginTop: "3rem" }}>
       <div className="section-head"><h2>From Spotify</h2><span>Tap a track to play it here · full tracks on Spotify</span></div>
@@ -274,6 +274,10 @@ function SpotifySection() {
           style={{ border: 0, borderRadius: 16, marginBottom: "1rem" }} loading="lazy"
           allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" />
       )}
+      <div className="chips">
+        <button className={region === "NG" ? "chip on" : "chip"} onClick={() => setRegion("NG")}>🇳🇬 Nigeria</button>
+        <button className={region === "US" ? "chip on" : "chip"} onClick={() => setRegion("US")}>🇺🇸 American</button>
+      </div>
       <form className="tools" onSubmit={(e) => { e.preventDefault(); search(q); }}>
         <input placeholder="Search all music — artist, song, genre…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search all music" />
         <button className="btn" type="submit">Search music</button>
