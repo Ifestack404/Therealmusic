@@ -301,6 +301,47 @@ function SpotifySection() {
   );
 }
 
+function FullMusicSection() {
+  const { play } = useApp();
+  const [q, setQ] = useState("");
+  const [tracks, setTracks] = useState(null);
+  const [genre, setGenre] = useState("All");
+  async function load(query = "", g = genre) {
+    setTracks(null);
+    try {
+      const r = await fetch(`/api/full?q=${encodeURIComponent(query)}&genre=${g === "All" ? "" : encodeURIComponent(g)}`);
+      const d = await r.json(); setTracks(d.tracks || []);
+    } catch { setTracks([]); }
+  }
+  useEffect(() => { load(); }, []);
+  return (
+    <section style={{ marginTop: "3rem" }}>
+      <div className="section-head"><h2>Full songs</h2><span>Complete tracks, not previews · via Audius</span></div>
+      <form className="tools" onSubmit={(e) => { e.preventDefault(); load(q); }}>
+        <input placeholder="Search full songs — artist, title, vibe…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search full songs" />
+        <button className="btn" type="submit">Search full songs</button>
+      </form>
+      <div className="chips">{["All", "Electronic", "Hip-Hop/Rap", "R&B/Soul", "Pop", "Afro House", "House", "Techno", "Lo-Fi"].map((g) => (
+        <button key={g} className={genre === g ? "chip on" : "chip"} onClick={() => { setGenre(g); load(q, g); }}>{g}</button>
+      ))}</div>
+      {tracks === null && <div className="grid">{[1,2,3,4].map((i) => <Skeleton key={i} className="skel-card" />)}</div>}
+      {tracks && tracks.length > 0 && (
+        <div className="grid">{tracks.map((t) => (
+          <article key={t.id} className="card">
+            <button className="card-art square" style={t.image ? { backgroundImage: `url(${t.image})`, backgroundSize: "cover", backgroundPosition: "center" } : { background: ART.Pop }}
+              onClick={() => play(t, tracks)} aria-label={`Play ${t.title} in full`}>
+              <span className="card-play">▶</span>
+            </button>
+            <div className="card-body"><strong>{t.title}</strong><span>{t.artist_name}</span>
+              <small>{t.genre} · {fmt(t.duration_seconds)} · <Badge>Full song</Badge></small></div>
+          </article>
+        ))}</div>
+      )}
+      {tracks && tracks.length === 0 && <p className="fine">No full songs found for that search — try another artist or genre.</p>}
+    </section>
+  );
+}
+
 function Explore() {
   const { tracks } = useApp();
   const [params] = useSearchParams(); const [q, setQ] = useState(params.get("q") || ""); const [tab, setTab] = useState("All"); const [hideDemo, setHideDemo] = useState(false); const [genre, setGenre] = useState(params.get("genre") || "All"); const [sort, setSort] = useState("trending");
@@ -346,6 +387,8 @@ function Explore() {
         ))}</div>
       )}
       {tab !== "Artists" && (list.length ? <Grid list={list} /> : <div className="empty">♫<h2>No tracks match.</h2><p>Try another search — or generate the track you're imagining.</p><Link className="btn" to="/generate">Generate it</Link></div>)}
+      <Separator />
+      <FullMusicSection />
       <Separator />
       <SpotifySection />
     </main>
