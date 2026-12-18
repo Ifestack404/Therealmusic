@@ -179,6 +179,7 @@ function SpotifySection() {
   const [q, setQ] = useState("afrobeats");
   const [tracks, setTracks] = useState(null);
   const [configured, setConfigured] = useState(true);
+  const [embed, setEmbed] = useState(null);
   async function search(query) {
     try {
       const r = await fetch(`/api/spotify?q=${encodeURIComponent(query)}`);
@@ -190,7 +191,12 @@ function SpotifySection() {
   useEffect(() => { search("afrobeats"); }, []);
   return (
     <section style={{ marginTop: "3rem" }}>
-      <div className="section-head"><h2>From Spotify</h2><span>30s previews · full tracks on Spotify</span></div>
+      <div className="section-head"><h2>From Spotify</h2><span>Tap a track to play it here · full tracks on Spotify</span></div>
+      {embed && (
+        <iframe title={`Play ${embed.title} on Spotify`} src={embed.embed_url} width="100%" height="152"
+          style={{ border: 0, borderRadius: 16, marginBottom: "1rem" }} loading="lazy"
+          allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" />
+      )}
       <form className="tools" onSubmit={(e) => { e.preventDefault(); search(q); }}>
         <input placeholder="Search Spotify — artist, song, genre…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search Spotify" />
         <button className="btn" type="submit">Search Spotify</button>
@@ -201,8 +207,8 @@ function SpotifySection() {
         <div className="grid">{tracks.map((t) => (
           <article key={t.id} className="card">
             <button className="card-art square" style={t.image ? { backgroundImage: `url(${t.image})`, backgroundSize: "cover", backgroundPosition: "center" } : { background: ART.Pop }}
-              onClick={() => t.audio_url && play(t, tracks.filter((x) => x.audio_url))} aria-label={`Play preview of ${t.title}`}>
-              <span className="card-play">{t.audio_url ? "▶" : "↗"}</span>
+              onClick={() => t.audio_url ? play(t, tracks.filter((x) => x.audio_url)) : setEmbed(t)} aria-label={`Play ${t.title}`}>
+              <span className="card-play">▶</span>
             </button>
             <div className="card-body"><strong>{t.title}</strong><span>{t.artist_name}</span>
               <small>{fmt(t.duration_seconds)} · <a className="text-link" href={t.url} target="_blank" rel="noreferrer">Open in Spotify ↗</a></small></div>
