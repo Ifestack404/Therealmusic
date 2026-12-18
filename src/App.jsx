@@ -222,19 +222,19 @@ function Home() {
 
 function SpotifySection() {
   const { play } = useApp();
-  const [q, setQ] = useState("afrobeats");
+  const [q, setQ] = useState("");
   const [tracks, setTracks] = useState(null);
   const [configured, setConfigured] = useState(true);
   const [embed, setEmbed] = useState(null);
   async function search(query) {
     try {
-      const r = await fetch(`/api/spotify?q=${encodeURIComponent(query)}`);
+      const r = await fetch(`/api/music?q=${encodeURIComponent(query)}`);
       const data = await r.json();
-      setConfigured(data.configured !== false);
+      setConfigured(true);
       setTracks(data.tracks || []);
     } catch { setConfigured(false); setTracks([]); }
   }
-  useEffect(() => { search("afrobeats"); }, []);
+  useEffect(() => { search("__charts__"); }, []);
   return (
     <section style={{ marginTop: "3rem" }}>
       <div className="section-head"><h2>From Spotify</h2><span>Tap a track to play it here · full tracks on Spotify</span></div>
@@ -244,8 +244,8 @@ function SpotifySection() {
           allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" />
       )}
       <form className="tools" onSubmit={(e) => { e.preventDefault(); search(q); }}>
-        <input placeholder="Search Spotify — artist, song, genre…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search Spotify" />
-        <button className="btn" type="submit">Search Spotify</button>
+        <input placeholder="Search all music — artist, song, genre…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search all music" />
+        <button className="btn" type="submit">Search music</button>
       </form>
       {!configured && <p className="notice">Spotify is not connected yet — add SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET in Vercel env vars and redeploy. The Soundforge catalog above works without it.</p>}
       {configured && tracks === null && <div className="grid">{[1,2,3,4].map((i) => <Skeleton key={i} className="skel-card" />)}</div>}
@@ -257,7 +257,7 @@ function SpotifySection() {
               <span className="card-play">▶</span>
             </button>
             <div className="card-body"><strong>{t.title}</strong><span>{t.artist_name}</span>
-              <small>{fmt(t.duration_seconds)} · <a className="text-link" href={t.url} target="_blank" rel="noreferrer">Open in Spotify ↗</a></small></div>
+              <small>{fmt(t.duration_seconds)} · <a className="text-link" href={t.url} target="_blank" rel="noreferrer">Open full track ↗</a></small></div>
           </article>
         ))}</div>
       )}
