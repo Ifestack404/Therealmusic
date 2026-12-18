@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { BrowserRouter, Routes, Route, Link, NavLink, useNavigate, useParams } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Link, NavLink, useNavigate, useSearchParams } from "react-router-dom";
 import { renderTrack, loadLocalTracks, saveLocalTrack } from "./generate.js";
 
 export const GENRES = ["Afrobeats", "Hip-hop", "R&B", "Pop", "Gospel", "Cinematic", "EDM", "Lo-fi"];
@@ -109,6 +109,12 @@ function Layout({ children }) {
         </div>
       </header>
       {children}
+      <nav className="tabbar" aria-label="Mobile">
+        <NavLink to="/">⌂<span>Home</span></NavLink>
+        <NavLink to="/explore">⌕<span>Explore</span></NavLink>
+        <NavLink to="/generate">✦<span>Generate</span></NavLink>
+        <NavLink to="/library">♥<span>Library</span></NavLink>
+      </nav>
       <footer className="footer">
         <div><strong>♪ soundforge</strong><p>Generate, publish and discover independent music.</p></div>
         <div><Link to="/explore">Explore</Link><Link to="/generate">Generate</Link><Link to="/publish">Publish</Link><Link to="/library">Library</Link></div>
@@ -124,7 +130,7 @@ function TrackCard({ track, list }) {
   const active = current?.id === track.id;
   return (
     <article className={`card${active ? " active" : ""}`}>
-      <button className="card-art" style={{ background: ART[track.genre] || ART.Pop }} onClick={() => play(track, list)} aria-label={`Play ${track.title}`}>
+      <button className="card-art square" style={{ background: ART[track.genre] || ART.Pop }} onClick={() => play(track, list)} aria-label={`Play ${track.title}`}>
         <span className="card-play">{active && playing ? "Ⅱ" : "▶"}</span>
         {active && <span className="eq"><i /><i /><i /><i /></span>}
       </button>
@@ -148,6 +154,11 @@ function Home() {
         <h1>Your next song<br /><span>starts as a sentence.</span></h1>
         <p>Describe a vibe and Soundforge forges an original track in seconds. Publish it, get discovered, build your audience — no studio required.</p>
         <div className="hero-cta"><Link className="btn big" to="/generate">✦ Generate a track</Link><Link className="btn ghost big" to="/explore">Explore music</Link></div>
+        <div className="mood-tiles">
+          {[["Chill","linear-gradient(135deg,#5d4157,#a8caba)","Lo-fi"],["Focus","linear-gradient(135deg,#0f2027,#2c5364)","Cinematic"],["Energy","linear-gradient(135deg,#f82d09,#f58758)","EDM"],["Sunday","linear-gradient(135deg,#f6d365,#fda085)","Gospel"],["Lagos Nights","linear-gradient(135deg,#ff7a1a,#e75480)","Afrobeats"],["Romance","linear-gradient(135deg,#7b2ff7,#f107a3)","R&B"]].map(([m,g,genre])=>(
+            <Link key={m} className="mood-tile" style={{background:g}} to={`/explore?genre=${encodeURIComponent(genre)}`}><strong>{m}</strong><span>{genre} →</span></Link>
+          ))}
+        </div>
         <div className="wave" aria-hidden="true">{Array.from({ length: 56 }).map((_, i) => <span key={i} style={{ height: `${14 + Math.abs(Math.sin(i * 1.35)) * 82}%`, animationDelay: `${i * 60}ms` }} />)}</div>
       </section>
       <section className="section"><div className="section-head"><h2>Trending now</h2><Link to="/explore">Browse all ↗</Link></div><Grid list={trending} /></section>
@@ -165,7 +176,7 @@ function Home() {
 
 function Explore() {
   const { tracks } = useApp();
-  const [q, setQ] = useState(""); const [genre, setGenre] = useState("All"); const [sort, setSort] = useState("trending");
+  const [params] = useSearchParams(); const [q, setQ] = useState(""); const [genre, setGenre] = useState(params.get("genre") || "All"); const [sort, setSort] = useState("trending");
   let list = tracks.filter((t) => (genre === "All" || t.genre === genre) &&
     `${t.title} ${t.artist_name} ${t.genre}`.toLowerCase().includes(q.toLowerCase()));
   if (sort === "trending") list = [...list].sort((a, b) => (b.plays || 0) - (a.plays || 0));
@@ -192,12 +203,12 @@ function Generate() {
   const [prompt, setPrompt] = useState(IDEAS[0]); const [genre, setGenre] = useState("Afrobeats");
   const [mood, setMood] = useState("Energetic"); const [tempo, setTempo] = useState(104);
   const [title, setTitle] = useState(""); const [artist, setArtist] = useState("");
-  const [busy, setBusy] = useState(false); const [status, setStatus] = useState(""); const [url, setUrl] = useState("");
+  const [creativity, setCreativity] = useState(65); const [styleImpact, setStyleImpact] = useState(70); const [busy, setBusy] = useState(false); const [status, setStatus] = useState(""); const [url, setUrl] = useState("");
   const blob = useRef(null);
   async function generate() {
     setBusy(true); setStatus("Forging — chords, bass, drums, melody…");
     try {
-      blob.current = await renderTrack({ prompt, genre, mood, tempo });
+      blob.current = await renderTrack({ prompt: `${prompt} [creativity ${creativity}, style ${styleImpact}]`, genre, mood, tempo });
       setUrl(URL.createObjectURL(blob.current));
       if (!title) setTitle(prompt.split(",")[0].slice(0, 60));
       setStatus("Done. Press play — change the prompt for a different take.");
@@ -228,6 +239,12 @@ function Generate() {
           <label className="field"><span>Mood</span><select value={mood} onChange={(e) => setMood(e.target.value)}>{["Energetic", "Chill", "Emotional", "Dark", "Happy"].map((m) => <option key={m}>{m}</option>)}</select></label>
           <label className="field"><span>Tempo · {tempo} BPM</span><input type="range" min="70" max="140" value={tempo} onChange={(e) => setTempo(Number(e.target.value))} /></label>
         </div>
+        <details className="advanced"><summary>Advanced options</summary>
+          <div className="form-grid" style={{marginTop:"1rem"}}>
+            <label className="field"><span>Creativity · {creativity}</span><input type="range" min="0" max="100" value={creativity} onChange={(e)=>setCreativity(Number(e.target.value))} /></label>
+            <label className="field"><span>Style impact · {styleImpact}</span><input type="range" min="0" max="100" value={styleImpact} onChange={(e)=>setStyleImpact(Number(e.target.value))} /></label>
+          </div>
+        </details>
         <button className="btn big" disabled={busy || !prompt.trim()} onClick={generate}>{busy ? "Forging…" : "✦ Generate track"}</button>
         {status && <p className="notice" role="status">{status}</p>}
         {url && (
@@ -239,7 +256,7 @@ function Generate() {
               <label className="field"><span>Artist name</span><input value={artist} onChange={(e) => setArtist(e.target.value)} maxLength={60} placeholder="Your artist name" /></label>
             </div>
             <div className="row">
-              <button className="btn" onClick={publishTrack}>Publish to catalog</button>
+              <button className="btn" onClick={publishTrack}>Publish to catalog</button><button className="btn ghost" onClick={generate}>↻ Regenerate</button>
               <a className="text-link" href={url} download={`${(title || "soundforge-track").replace(/\s+/g, "-").toLowerCase()}.wav`}>Download WAV</a>
             </div>
           </div>
