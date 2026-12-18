@@ -26,9 +26,9 @@ export default async function handler(req, res) {
   const q = (req.query.q || "afrobeats").toString().slice(0, 80);
   const type = req.query.type === "artist" ? "artist" : "track";
   // Feb 2026 dev-mode rules: search limit max is 10 for new apps (was 50).
-  const url = `https://api.spotify.com/v1/search?q=${encodeURIComponent(q)}&type=${type}&limit=10`;
+  const url = `https://api.spotify.com/v1/search?q=${encodeURIComponent(q)}&type=${type}&limit=10&market=NG`;
   const r = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
-  if (!r.ok) return res.status(200).json({ configured: true, error: r.status, tracks: [] });
+  if (!r.ok) { const e = await r.text(); return res.status(200).json({ configured: true, error: r.status, detail: e.slice(0,300), tracks: [] }); }
   const data = await r.json();
   if (type === "artist") {
     return res.status(200).json({ configured: true, artists: (data.artists?.items || []).map((a) => ({
